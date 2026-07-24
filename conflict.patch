@@ -1,0 +1,65 @@
+diff --git a/bdk/soc/hw_init.c b/bdk/soc/hw_init.c
+index 24934972..588dbab7 100644
+--- a/bdk/soc/hw_init.c
++++ b/bdk/soc/hw_init.c
+@@ -1,6 +1,6 @@
+ /*
+  * Copyright (c) 2018 naehrwert
+- * Copyright (c) 2018-2026 CTCaer
++ * Copyright (c) 2018-2025 CTCaer
+  *
+  * This program is free software; you can redistribute it and/or modify it
+  * under the terms and conditions of the GNU General Public License,
+@@ -468,14 +468,9 @@ void hw_init()
+ #endif
+ }
+ 
+-void hw_deinit(bool keep_display)
++void hw_deinit(bool coreboot, u32 bl_magic)
+ {
+-	// Seamless display or display power off.
+-	if (!keep_display)
+-	{
+-		display_end();
+-		clock_disable_host1x();
+-	}
++	bool tegra_t210 = hw_get_chip_id() == GP_HIDREV_MAJOR_T210;
+ 
+ 	// Scale down BPMP clock.
+ 	bpmp_clk_rate_set(BPMP_CLK_NORMAL);
+@@ -505,4 +500,35 @@ void hw_deinit(bool keep_display)
+ 		CLOCK(CLK_RST_CONTROLLER_CLK_ENB_V_SET) = BIT(CLK_V_AHUB);
+ 		CLOCK(CLK_RST_CONTROLLER_CLK_ENB_Y_SET) = BIT(CLK_Y_APE);
+ 	}
++
++	// Do coreboot mitigations.
++	if (coreboot)
++	{
++		msleep(10);
++
++		clock_disable_cl_dvfs();
++
++		// Disable Joy-con detect in order to restore UART TX.
++		gpio_config(GPIO_PORT_G, GPIO_PIN_0, GPIO_MODE_SPIO);
++		gpio_config(GPIO_PORT_D, GPIO_PIN_1, GPIO_MODE_SPIO);
++
++		// Reinstate SD controller power.
++		PMC(APBDEV_PMC_NO_IOPOWER) &= ~PMC_NO_IOPOWER_SDMMC1;
++	}
++
++	// Seamless display or display power off.
++	switch (bl_magic)
++	{
++	case BL_MAGIC_CRBOOT_SLD:;
++		// Set pwm to 0% and switch to gpio mode.
++		display_backlight_brightness(0, 1000);
++		gpio_config(GPIO_PORT_V, GPIO_PIN_0, GPIO_MODE_GPIO);
++		break;
++	case BL_MAGIC_L4TLDR_SLD:
++		// Do not disable display or backlight at all.
++		break;
++	default:
++		display_end();
++		clock_disable_host1x();
++	}
+ }
